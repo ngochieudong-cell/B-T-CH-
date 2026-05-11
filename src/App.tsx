@@ -15,6 +15,8 @@ const LETTER_SPEED_MIN = 0.8;
 const LETTER_SPEED_MAX = 2.2;
 
 const VOWELS = ['a', 'ă', 'â', 'e', 'ê', 'i', 'o', 'ô', 'ơ', 'u', 'ư', 'y'];
+const PRIORITY_TARGETS = ['ă', 'â', 'ơ', 'ê', 'ư', 'đ'];
+const TARGET_POOL = [...VOWELS, 'đ'];
 const CONSONANTS = ['b', 'c', 'd', 'đ', 'g', 'h', 'k', 'l', 'm', 'n', 'p', 'q', 'r', 's', 't', 'v', 'x'];
 const ALL_LETTERS = [...VOWELS, ...CONSONANTS];
 
@@ -26,6 +28,8 @@ interface LetterInstance {
   vx: number;
   vy: number;
   color: string;
+  font: string;
+  isUppercase: boolean;
 }
 
 const COLORS = [
@@ -34,6 +38,14 @@ const COLORS = [
   'bg-blue-400 border-blue-600 text-white',
   'bg-green-400 border-green-600 text-white',
   'bg-orange-400 border-orange-600 text-white',
+];
+
+const FONTS = [
+  'font-sans',
+  'font-serif',
+  'font-mono',
+  'font-rounded',
+  'font-tech',
 ];
 
 export default function App() {
@@ -62,7 +74,7 @@ export default function App() {
     }
   };
 
-  const playSound = (type: 'correct' | 'wrong' | 'target' | 'end') => {
+  const playSound = (type: 'correct' | 'wrong' | 'target' | 'end' | 'tick') => {
     if (!audioCtxRef.current) return;
     const ctx = audioCtxRef.current;
     const now = ctx.currentTime;
@@ -99,6 +111,12 @@ export default function App() {
         g.gain.exponentialRampToValueAtTime(0.01, now + i * 0.15 + 0.4);
         o.start(now + i * 0.15); o.stop(now + i * 0.15 + 0.4);
       });
+    } else if (type === 'tick') {
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(800, now);
+      gain.gain.setValueAtTime(0.1, now);
+      gain.gain.exponentialRampToValueAtTime(0.01, now + 0.05);
+      osc.start(now); osc.stop(now + 0.05);
     } else if (type === 'end') {
       // Âm thanh chúc mừng sôi động hơn (hợp âm C Major túi bụi)
       const freqs = [261.63, 329.63, 392.00, 523.25, 659.25];
@@ -126,6 +144,12 @@ export default function App() {
     }
   };
 
+  const getRandomTarget = useCallback(() => {
+    // 70% cơ hội chọn từ danh sách ưu tiên
+    const pool = Math.random() < 0.7 ? PRIORITY_TARGETS : TARGET_POOL;
+    return pool[Math.floor(Math.random() * pool.length)];
+  }, []);
+
   // --- GAME LOGIC ---
   const spawnLetter = useCallback((specificChar?: string) => {
     if (!playAreaRef.current) return;
@@ -144,6 +168,8 @@ export default function App() {
       vx: Math.cos(angle) * speed,
       vy: Math.sin(angle) * speed,
       color: COLORS[Math.floor(Math.random() * COLORS.length)],
+      font: FONTS[Math.floor(Math.random() * FONTS.length)],
+      isUppercase: Math.random() > 0.5,
     };
     
     setLetters(prev => [...prev, newLetter]);
@@ -188,6 +214,9 @@ export default function App() {
     if (gameState !== 'PLAYING') return;
     const timer = setInterval(() => {
       setTimeLeft(prev => {
+        if (prev <= 6 && prev > 1) {
+          playSound('tick');
+        }
         if (prev <= 1) {
           setGameState('END');
           playSound('end');
@@ -206,7 +235,7 @@ export default function App() {
     setTimeLeft(GAME_DURATION);
     setCollected([]);
     setLetters([]);
-    const initialTarget = VOWELS[Math.floor(Math.random() * VOWELS.length)];
+    const initialTarget = getRandomTarget();
     setCurrentTarget(initialTarget);
     setGameState('PLAYING');
     playSound('target');
@@ -226,7 +255,10 @@ export default function App() {
       const newCount = targetCatchCount + 1;
       if (newCount >= 3) {
         setTargetCatchCount(0);
-        const nextTarget = VOWELS[Math.floor(Math.random() * VOWELS.length)];
+        let nextTarget = getRandomTarget();
+        while (nextTarget === currentTarget) {
+          nextTarget = getRandomTarget();
+        }
         setCurrentTarget(nextTarget);
         playSound('target');
       } else {
@@ -243,13 +275,15 @@ export default function App() {
 
   useEffect(() => {
     if (gameState === 'PLAYING') {
-      const hasTarget = letters.some(l => l.char === currentTarget);
-      if (letters.length < MAX_LETTERS) {
+      const currentLetters = letters;
+      const hasTarget = currentLetters.some(l => l.char === currentTarget);
+      if (currentLetters.length < MAX_LETTERS) {
         // Luôn ưu tiên tạo chữ mục tiêu nếu chưa có trên màn hình
         spawnLetter(!hasTarget ? currentTarget : undefined);
       }
     }
-  }, [letters.length, gameState, currentTarget, spawnLetter, letters]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [letters.length, gameState, currentTarget, spawnLetter]);
 
   useEffect(() => {
     if (gameState !== 'PLAYING') return;
@@ -327,10 +361,10 @@ export default function App() {
               }}
               exit={{ scale: 0, opacity: 0 }}
               onPointerDown={() => handleCatch(l)}
-              className={`absolute w-[50px] h-[50px] md:w-[60px] md:h-[60px] ${l.color} border-2 md:border-4 rounded-xl md:rounded-2xl flex items-center justify-center text-2xl md:text-3xl font-bold cursor-pointer shadow-md active:scale-95 transition-transform`}
+              className={`absolute w-[50px] h-[50px] md:w-[60px] md:h-[60px] ${l.color} ${l.font} border-2 md:border-4 rounded-xl md:rounded-2xl flex items-center justify-center text-2xl md:text-3xl font-bold cursor-pointer shadow-md active:scale-95 transition-transform`}
               style={{ position: 'absolute' }}
             >
-              {l.char}
+              {l.isUppercase ? l.char.toUpperCase() : l.char.toLowerCase()}
             </motion.div>
           ))}
         </AnimatePresence>
